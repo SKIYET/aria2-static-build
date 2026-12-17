@@ -1,4 +1,4 @@
-name: "Build and Release with Tcmalloc"
+name: "Build and Release"
 
 on:
   push:
@@ -59,9 +59,10 @@ jobs:
         variant:
           - default
           - gperftools
-        use_libressl:
-          - 0
-        # To build LibreSSL variants too, add 1 to use_libressl above.
+        ssl_lib:
+          - openssl
+          - libressl
+        # Each target and variant is built with both SSL libraries.
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -75,7 +76,7 @@ jobs:
       - name: compile
         env:
           CROSS_HOST: "${{ matrix.cross_host }}"
-          USE_LIBRESSL: "${{ matrix.use_libressl }}"
+          USE_LIBRESSL: "${{ matrix.ssl_lib == 'libressl' && '1' || '0' }}"
           VARIANT: "${{ matrix.variant }}"
         run: |
           if [ "${GITHUB_EVENT_NAME}" = release ]; then
@@ -91,18 +92,18 @@ jobs:
         env:
           CROSS_HOST: "${{ matrix.cross_host }}"
           VARIANT: "${{ matrix.variant }}"
-          USE_LIBRESSL: "${{ matrix.use_libressl }}"
+          SSL_LIB: "${{ matrix.ssl_lib }}"
         run: |
           apt install -y zip
           VARIANT_SUFFIX=""
           if [ "${VARIANT}" = "gperftools" ]; then
             VARIANT_SUFFIX="_gperftools"
           fi
-          if [ x"${USE_LIBRESSL}" = x"1" ]; then
-            ARCHIVE_NAME="aria2-${CROSS_HOST//-unknown/}_libressl${VARIANT_SUFFIX}_static.zip"
-          else
-            ARCHIVE_NAME="aria2-${CROSS_HOST//-unknown/}${VARIANT_SUFFIX}_static.zip"
+          SSL_SUFFIX=""
+          if [ "${SSL_LIB}" = "libressl" ]; then
+            SSL_SUFFIX="_libressl"
           fi
+          ARCHIVE_NAME="aria2-${CROSS_HOST//-unknown/}${SSL_SUFFIX}${VARIANT_SUFFIX}_static.zip"
           echo "ARCHIVE_NAME=${ARCHIVE_NAME}" >> $GITHUB_ENV
           zip -j9v "/tmp/${ARCHIVE_NAME}" "${GITHUB_WORKSPACE}"/aria2c*
         shell: bash
@@ -159,14 +160,9 @@ jobs:
       - name: zip archiving
         env:
           CROSS_HOST: "${{ matrix.cross_host }}"
-          # USE_LIBRESSL: "${{ matrix.use_libressl }}"
         run: |
           apt install -y zip
-          if [ x"${USE_LIBRESSL}" = x"1" ]; then
-            ARCHIVE_NAME="aria2-${CROSS_HOST//-unknown/}_libressl_static.zip"
-          else
-            ARCHIVE_NAME="aria2-${CROSS_HOST//-unknown/}_static.zip"
-          fi
+          ARCHIVE_NAME="aria2-${CROSS_HOST//-unknown/}_static.zip"
           echo "ARCHIVE_NAME=${ARCHIVE_NAME}" >> $GITHUB_ENV
           zip -j9v "/tmp/${ARCHIVE_NAME}" "${GITHUB_WORKSPACE}"/aria2c*
         shell: bash
