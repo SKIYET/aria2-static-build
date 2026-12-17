@@ -1,4 +1,4 @@
-name: "Build and Release with Tcmalloc"
+name: "Build and Release"
 
 on:
   push:
@@ -59,9 +59,10 @@ jobs:
         variant:
           - default_malloc
           - gperftools
+          - mimalloc
         ssl_lib:
           - openssl
-          - libressl
+          #- libressl
         # Each target and variant is built with both SSL libraries.
     steps:
       - name: Checkout
@@ -78,6 +79,7 @@ jobs:
           CROSS_HOST: "${{ matrix.cross_host }}"
           USE_LIBRESSL: "${{ matrix.ssl_lib == 'libressl' && '1' || '0' }}"
           VARIANT: "${{ matrix.variant }}"
+          USE_MIMALLOC: "${{ matrix.variant == 'mimalloc' && '1' || '0' }}"
         run: |
           if [ "${GITHUB_EVENT_NAME}" = release ]; then
             export ARIA2_VER="${GITHUB_REF#refs/*/}"
@@ -96,8 +98,8 @@ jobs:
         run: |
           apt install -y zip
           VARIANT_SUFFIX=""
-          if [ "${VARIANT}" = "gperftools" ]; then
-            VARIANT_SUFFIX="_gperftools"
+          if [ "${VARIANT}" != "default_malloc" ]; then
+            VARIANT_SUFFIX="_${VARIANT}"
           fi
           SSL_SUFFIX="_${SSL_LIB}"
           ARCHIVE_NAME="aria2-${CROSS_HOST//-unknown/}${SSL_SUFFIX}${VARIANT_SUFFIX}_static.zip"
@@ -124,8 +126,9 @@ jobs:
           body_path: "${{ github.workspace }}/build_info.md"
           append_body: true
 
-  # Windows/MinGW builds use build.sh only. gperftools/tcmalloc is limited to
-  # Linux/musl because its Windows CRT patching is preliminary and unreliable.
+  # Windows/MinGW builds use build.sh only. gperftools/tcmalloc and mimalloc
+  # are limited to Linux/musl; gperftools' Windows CRT patching is preliminary
+  # and unreliable, and mimalloc is only wired into the Linux/musl build path.
   static-build-mingw:
     runs-on: ubuntu-latest
     container: "ghcr.io/abcfy2/mingw-cross-toolchain-ubuntu:${{ matrix.cross_host }}"
