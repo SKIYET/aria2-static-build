@@ -2,7 +2,7 @@
 
 1.Adding Patch to Aria2
 
-2.Adding code in build.sh to install git before start the compile .
+2.Adding code in build_with_gperftools.sh to install git before start the compile .
 
 3.The time to schedule the action is changed.
 
@@ -19,6 +19,15 @@ aria2 static build using musl that supports many platforms.
 You can download from [Continuous Build](https://github.com/abcfy2/aria2-static-build/releases/tag/continuous) (Weekly build from aria2 master branch with latest dependencies).
 
 Or download from [latest release](https://github.com/abcfy2/aria2-static-build/releases/latest) build (Build from aria2 latest release version).
+
+## GitHub Actions build variants
+
+For every Linux/musl and MinGW target the workflow builds both variants:
+
+- `build.sh` produces `aria2-<target>_static.zip`
+- `build_with_gperftools.sh` produces `aria2-<target>_gperftools_static.zip`
+
+The two variants build in separate jobs, so their outputs do not overwrite each other. On Windows, the gperftools variant uses gperftools' patching allocator, which requires Windows 8 or newer; the default `build.sh` Windows build is unchanged.
 
 ## Android users NOTE
 
@@ -68,10 +77,10 @@ Requirements:
 - docker
 
 ```sh
-docker run --rm -v `pwd`:/build abcfy2/musl-cross-toolchain-ubuntu:${CROSS_HOST} /build/build.sh
+docker run --rm -v `pwd`:/build abcfy2/musl-cross-toolchain-ubuntu:${CROSS_HOST} /build/build_with_gperftools.sh
 
 # For x86_64-w64-mingw32 and i686-w64-mingw32 please use abcfy2/mingw-cross-toolchain-ubuntu instead:
-docker run --rm -v `pwd`:/build abcfy2/mingw-cross-toolchain-ubuntu:${CROSS_HOST} /build/build.sh
+docker run --rm -v `pwd`:/build abcfy2/mingw-cross-toolchain-ubuntu:${CROSS_HOST} /build/build_with_gperftools.sh
 ```
 
 > You can also use my GHCR image as alternative: [ghcr.io/abcfy2/musl-cross-toolchain-ubuntu](https://github.com/abcfy2/docker-musl-cross-toolchain-ubuntu/pkgs/container/musl-cross-toolchain-ubuntu) and [ghcr.io/abcfy2/mingw-cross-toolchain-ubuntu](https://github.com/abcfy2/docker-mingw-cross-toolchain-ubuntu/pkgs/container/mingw-cross-toolchain-ubuntu)
@@ -91,22 +100,24 @@ All avaliable `CROSS_HOST` can be found in [Tags](https://hub.docker.com/r/abcfy
 - x86_64-w64-mingw32
 - i686-w64-mingw32
 
-If you want to build for other platform, you may have to modify `build.sh` to suitable for your platform.
+If you want to build for other platform, you may have to modify `build_with_gperftools.sh` to suitable for your platform.
 
 ## tcmalloc (gperftools)
 
 Linux/musl builds statically link gperftools' `libtcmalloc_minimal` into `aria2c`. gperftools is built with the same musl cross toolchain and `--enable-static --disable-shared --enable-minimal --disable-libunwind`, so the allocator is part of the static `aria2c` binary and nothing is loaded at runtime.
 
-`libunwind` is intentionally not built: `--enable-minimal` does not compile tcmalloc's profilers or stacktrace code, so `libunwind` is not a dependency. MinGW builds do not enable tcmalloc by default because gperftools' Windows support is limited and needs additional flags/APIs.
+`libunwind` is intentionally not built: `--enable-minimal` does not compile tcmalloc's profilers or stacktrace code, so `libunwind` is not a dependency.
 
-The build verifies that the final `aria2c` is statically linked and contains tcmalloc; it fails instead of silently producing a binary without tcmalloc.
+On MinGW, gperftools' `tcmalloc_minimal` overrides the C runtime by patching it at startup. That mode requires Windows 8 or newer. The build adds the required `-Wl,-u__tcmalloc` flag and the `psapi`, `synchronization` and `shlwapi` import libraries to the installed gperftools pkg-config file, so aria2's `--with-tcmalloc` link picks them up.
+
+The build verifies that the final `aria2c` is statically linked on Linux and contains tcmalloc; it fails instead of silently producing a binary without tcmalloc.
 
 Cached build dependencies (`downloads/`), `build_info.md` and `aria2c` will be found in current directory.
 
 You can set more optional environment variables in `docker` command like:
 
 ```sh
-docker run --rm -v `pwd`:/build -e USE_ZLIB_NG=0 -e USE_LIBRESSL=1 abcfy2/musl-cross-toolchain-ubuntu:${CROSS_HOST} /build/build.sh
+docker run --rm -v `pwd`:/build -e USE_ZLIB_NG=0 -e USE_LIBRESSL=1 abcfy2/musl-cross-toolchain-ubuntu:${CROSS_HOST} /build/build_with_gperftools.sh
 ```
 
 Optional environment variables:
@@ -115,5 +126,5 @@ Optional environment variables:
 - `USE_CHINA_MIRROR`: set to `1` will use China mirrors, if you were located in China, please set to `1`. Default: `0`.
 - `USE_ZLIB_NG`: use [zlib-ng](https://github.com/zlib-ng/zlib-ng) instead of [zlib](https://zlib.net/). Default: `1`
 - `USE_LIBRESSL`: use [LibreSSL](https://www.libressl.org/) instead of [OpenSSL](https://www.openssl.org/). Default: `0`. **_NOTE_**, if `CROSS_HOST=x86_64-w64-mingw32` will not use openssl or libressl because aria2 and all dependencies will use WinTLS instead.
-- `USE_TCMALLOC`: statically link gperftools' `libtcmalloc_minimal` into aria2. Default: `1` for Linux/musl targets, `0` for MinGW. Set to `0` to disable it.
+- `USE_TCMALLOC`: statically link gperftools' `libtcmalloc_minimal` into aria2. Default: `1`. On Windows this requires Windows 8 or newer. Set to `0` to disable it.
 - `GPERFTOOLS_VER`: gperftools version to build. Default: `2.19.3`.
