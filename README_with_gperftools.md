@@ -22,12 +22,14 @@ Or download from [latest release](https://github.com/abcfy2/aria2-static-build/r
 
 ## GitHub Actions build variants
 
-For every Linux/musl target the workflow builds both variants:
+For every Linux/musl target the workflow builds both variants with both SSL libraries:
 
-- `build.sh` produces `aria2-<target>_static.zip`
-- `build_with_gperftools.sh` produces `aria2-<target>_gperftools_static.zip`
+- `build.sh` + OpenSSL produces `aria2-<target>_static.zip`
+- `build_with_gperftools.sh` + OpenSSL produces `aria2-<target>_gperftools_static.zip`
+- `build.sh` + LibreSSL produces `aria2-<target>_libressl_static.zip`
+- `build_with_gperftools.sh` + LibreSSL produces `aria2-<target>_libressl_gperftools_static.zip`
 
-The two variants build in separate jobs, so their outputs do not overwrite each other. Windows/MinGW targets use `build.sh` only; gperftools is not used on Windows.
+The `ssl_lib` matrix selects OpenSSL or LibreSSL, and the chosen value is converted to `USE_LIBRESSL` for the build scripts. Each combination builds in a separate job, so their outputs do not overwrite each other. Windows/MinGW targets use `build.sh` only; gperftools is not used on Windows.
 
 ## Android users NOTE
 
