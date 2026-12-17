@@ -63,7 +63,7 @@ jobs:
         ssl_lib:
           - openssl
           #- libressl
-        # Each target and variant is built with both SSL libraries.
+        # Each target and variant is built with each SSL library enabled in ssl_lib.
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -79,16 +79,18 @@ jobs:
           CROSS_HOST: "${{ matrix.cross_host }}"
           USE_LIBRESSL: "${{ matrix.ssl_lib == 'libressl' && '1' || '0' }}"
           VARIANT: "${{ matrix.variant }}"
-          USE_MIMALLOC: "${{ matrix.variant == 'mimalloc' && '1' || '0' }}"
         run: |
           if [ "${GITHUB_EVENT_NAME}" = release ]; then
             export ARIA2_VER="${GITHUB_REF#refs/*/}"
             echo "ARIA2_VER=${ARIA2_VER}" >> $GITHUB_ENV
           fi
-          if [ "${VARIANT}" = "gperftools" ]; then
-            bash "${GITHUB_WORKSPACE}/build_with_gperftools.sh"
+          if [ "${VARIANT}" = "default_malloc" ]; then
+            bash "${GITHUB_WORKSPACE}/build.sh"
+          elif [ "${VARIANT}" = "gperftools" ] || [ "${VARIANT}" = "mimalloc" ]; then
+            ALLOCATOR="${VARIANT}" bash "${GITHUB_WORKSPACE}/build_with_malloc.sh"
           else
-            bash "${GITHUB_WORKSPACE}/build_with_malloc.sh"
+            echo "Unknown allocator variant: ${VARIANT}" >&2
+            exit 1
           fi
       - name: zip archiving
         env:
@@ -126,7 +128,7 @@ jobs:
           body_path: "${{ github.workspace }}/build_info.md"
           append_body: true
 
-  # Windows/MinGW builds use build_with_malloc.sh only. gperftools/tcmalloc and mimalloc
+  # Windows/MinGW builds use build.sh only. gperftools/tcmalloc and mimalloc
   # are limited to Linux/musl; gperftools' Windows CRT patching is preliminary
   # and unreliable, and mimalloc is only wired into the Linux/musl build path.
   static-build-mingw:
@@ -156,7 +158,7 @@ jobs:
             export ARIA2_VER="${GITHUB_REF#refs/*/}"
             echo "ARIA2_VER=${ARIA2_VER}" >> $GITHUB_ENV
           fi
-          bash "${GITHUB_WORKSPACE}/build_with_malloc.sh"
+          bash "${GITHUB_WORKSPACE}/build.sh"
       - name: zip archiving
         env:
           CROSS_HOST: "${{ matrix.cross_host }}"
