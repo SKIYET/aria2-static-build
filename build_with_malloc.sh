@@ -47,17 +47,32 @@ case "${CROSS_HOST}" in
 esac
 
 export USE_ZLIB_NG="${USE_ZLIB_NG:-1}"
-export USE_MIMALLOC="${USE_MIMALLOC:-0}"
+ALLOCATOR="${ALLOCATOR:-}"
 MIMALLOC_VER="${MIMALLOC_VER:-3.7.2}"
+GPERFTOOLS_VER="${GPERFTOOLS_VER:-2.19.3}"
 
-if [ x"${USE_MIMALLOC}" = x1 ]; then
-  case "${CROSS_HOST}" in
-    *mingw*)
-      echo "ERROR: mimalloc builds are only supported for Linux/musl targets; use build_with_malloc.sh without USE_MIMALLOC for Windows/MinGW." >&2
-      exit 1
-      ;;
-  esac
-fi
+case "${CROSS_HOST}" in
+  *mingw*)
+    echo "ERROR: build_with_malloc.sh is only for Linux/musl targets; use build.sh for Windows/MinGW." >&2
+    exit 1
+    ;;
+esac
+
+case "${ALLOCATOR}" in
+  gperftools)
+    USE_TCMALLOC=1
+    USE_MIMALLOC=0
+    ;;
+  mimalloc)
+    USE_TCMALLOC=0
+    USE_MIMALLOC=1
+    ;;
+  *)
+    echo "ERROR: set ALLOCATOR=gperftools or ALLOCATOR=mimalloc." >&2
+    exit 1
+    ;;
+esac
+export USE_TCMALLOC USE_MIMALLOC
 
 retry() {
   # max retry 15 times
@@ -177,7 +192,9 @@ else
   SSL=OpenSSL
 fi
 ALLOCATOR_TITLE=""
-if [ x"${USE_MIMALLOC}" = x1 ]; then
+if [ x"${USE_TCMALLOC}" = x1 ]; then
+  ALLOCATOR_TITLE=" [gperftools]"
+elif [ x"${USE_MIMALLOC}" = x1 ]; then
   ALLOCATOR_TITLE=" [mimalloc]"
 fi
 
@@ -451,6 +468,44 @@ prepare_libssh2() {
   echo "- libssh2: ${libssh2_ver}, source: ${libssh2_latest_url:-cached libssh2}" >>"${BUILD_INFO}"
 }
 
+prepare_tcmalloc() {
+  tcmalloc_ver="${GPERFTOOLS_VER}"
+  tcmalloc_archive="gperftools-${tcmalloc_ver}.tar.gz"
+  tcmalloc_url="https://github.com/gperftools/gperftools/releases/download/gperftools-${tcmalloc_ver}/${tcmalloc_archive}"
+  if [ x"${USE_CHINA_MIRROR}" = x1 ]; then
+    tcmalloc_url="https://gh-proxy.org/${tcmalloc_url}"
+  fi
+  if [ ! -f "${DOWNLOADS_DIR}/${tcmalloc_archive}" ]; then
+    retry wget -cT10 -O "${DOWNLOADS_DIR}/${tcmalloc_archive}.part" "${tcmalloc_url}"
+    mv -fv "${DOWNLOADS_DIR}/${tcmalloc_archive}.part" "${DOWNLOADS_DIR}/${tcmalloc_archive}"
+  fi
+  rm -rf "/usr/src/gperftools-${tcmalloc_ver}"
+  mkdir -p "/usr/src/gperftools-${tcmalloc_ver}"
+  tar -zxf "${DOWNLOADS_DIR}/${tcmalloc_archive}" --strip-components=1 -C "/usr/src/gperftools-${tcmalloc_ver}"
+  cd "/usr/src/gperftools-${tcmalloc_ver}"
+  # --enable-minimal builds and installs libtcmalloc_minimal only. It does not
+  # compile the profilers or the stacktrace code, so libunwind is unnecessary.
+  # Both the library and its libstdc++ runtime are linked statically into aria2.
+  ./configure \
+    --host="${CROSS_HOST}" \
+    --build="${BUILD_ARCH}" \
+    --prefix="${CROSS_PREFIX}" \
+    --enable-static \
+    --disable-shared \
+    --enable-minimal \
+    --disable-debugalloc \
+    --disable-libunwind \
+    --disable-tests
+  make -j"$(nproc)"
+  make install
+  if ! pkg-config --exists libtcmalloc_minimal; then
+    echo "ERROR: libtcmalloc_minimal.pc was not found after installing gperftools" >&2
+    exit 1
+  fi
+  tcmalloc_version="$(pkg-config --modversion libtcmalloc_minimal)"
+  echo "- tcmalloc: gperftools ${tcmalloc_version} (libtcmalloc_minimal, static, libunwind disabled), source: ${tcmalloc_url:-cached gperftools}" >>"${BUILD_INFO}"
+}
+
 prepare_mimalloc() {
   if [ x"${USE_MIMALLOC}" != x1 ]; then
     return 0
@@ -561,7 +616,11 @@ build_aria2() {
   if [ ! -f ./configure ]; then
     autoreconf -i
   fi
+  ARIA2_EXT_CONF=""
   ALLOCATOR_STATIC_LIBS=""
+  if [ x"${USE_TCMALLOC}" = x1 ]; then
+    ARIA2_EXT_CONF="--with-tcmalloc"
+  fi
   if [ x"${USE_MIMALLOC}" = x1 ]; then
     # pkg-config --static includes mimalloc and its static-only dependencies
     # (for example -lpthread, -lrt and -latomic when required).
@@ -570,7 +629,7 @@ build_aria2() {
   # aria2's configure has no --with-mimalloc option. Putting libmimalloc in
   # LIBS makes the final static link resolve malloc/free from libmimalloc.a
   # before the libc fallback, since automake appends LIBS after the objects.
-  LIBS="${ALLOCATOR_STATIC_LIBS} ${LIBS}" ./configure --host="${CROSS_HOST}" --prefix="${CROSS_PREFIX}" --enable-static --disable-shared --enable-silent-rules --without-wintls ARIA2_STATIC=yes
+  LIBS="${ALLOCATOR_STATIC_LIBS} ${LIBS}" ./configure --host="${CROSS_HOST}" --prefix="${CROSS_PREFIX}" --enable-static --disable-shared --enable-silent-rules --without-wintls ${ARIA2_EXT_CONF} ARIA2_STATIC=yes
   make -j$(nproc)
   make install
   echo "- aria2: source: ${aria2_latest_url:-cached aria2}" >>"${BUILD_INFO}"
@@ -595,6 +654,30 @@ test_build() {
   echo "============= ARIA2 TEST DOWNLOAD =============="
   "${RUNNER_CHECKER}" "${CROSS_PREFIX}/bin/aria2c"* -t 10 --console-log-level=debug --http-accept-gzip=true https://github.com/ -d /tmp -o test
   echo "================================================"
+}
+
+verify_tcmalloc() {
+  if [ x"${USE_TCMALLOC}" != x1 ]; then
+    return 0
+  fi
+  aria2_bins=( "${CROSS_PREFIX}"/bin/aria2c* )
+  if [ ! -f "${aria2_bins[0]}" ]; then
+    echo "ERROR: aria2c binary was not found in ${CROSS_PREFIX}/bin" >&2
+    exit 1
+  fi
+  if ! grep -q 'TCMALLOC_MAX_TOTAL_THREAD_CACHE_BYTES' < <(strings "${aria2_bins[@]}"); then
+    echo "ERROR: tcmalloc was enabled, but libtcmalloc_minimal was not linked into aria2c" >&2
+    exit 1
+  fi
+  if [ x"${TARGET_HOST}" = xLinux ]; then
+    aria2_file_info="$(LC_ALL=C file "${aria2_bins[0]}")"
+    if [[ "${aria2_file_info}" != *"statically linked"* ]]; then
+      echo "ERROR: aria2c is not a statically linked executable" >&2
+      echo "${aria2_file_info}" >&2
+      exit 1
+    fi
+  fi
+  echo "TCMALLOC CHECK OK: libtcmalloc_minimal is statically linked into aria2c"
 }
 
 verify_mimalloc() {
@@ -631,8 +714,12 @@ prepare_libxml2
 prepare_sqlite
 prepare_c_ares
 prepare_libssh2
+if [ x"${USE_TCMALLOC}" = x1 ]; then
+  prepare_tcmalloc
+fi
 prepare_mimalloc
 build_aria2
+verify_tcmalloc
 verify_mimalloc
 get_build_info
 # mips test will hang, I don't know why. So I just ignore test failures.
