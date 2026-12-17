@@ -48,16 +48,11 @@ esac
 
 export USE_ZLIB_NG="${USE_ZLIB_NG:-1}"
 
-# Link gperftools' tcmalloc_minimal statically into aria2 for Linux targets.
-# MinGW is disabled by default: gperftools' Windows support is limited and
-# needs Windows-8+ APIs and extra linker flags, which does not fit the
-# --with-tcmalloc lookup that aria2 does.
-# Set USE_TCMALLOC=0 to disable, or USE_TCMALLOC=1 to force it.
+# Link gperftools' tcmalloc_minimal statically into aria2 for all targets.
+# On MinGW, gperftools uses its Windows patching allocator, which requires
+# Windows 8 or newer. Set USE_TCMALLOC=0 to disable it.
 if [ -z "${USE_TCMALLOC}" ]; then
-  case "${CROSS_HOST}" in
-    *mingw*) USE_TCMALLOC=0 ;;
-    *) USE_TCMALLOC=1 ;;
-  esac
+  USE_TCMALLOC=1
 fi
 export USE_TCMALLOC
 GPERFTOOLS_VER="${GPERFTOOLS_VER:-2.19.3}"
@@ -483,6 +478,19 @@ prepare_tcmalloc() {
   if ! pkg-config --exists libtcmalloc_minimal; then
     echo "ERROR: libtcmalloc_minimal.pc was not found after installing gperftools" >&2
     exit 1
+  fi
+  if [ x"${TARGET_HOST}" = xWindows ]; then
+    # On MinGW tcmalloc works by patching the C runtime, so the linker must be
+    # forced to pull it in with -u__tcmalloc. aria2 only consumes pkg-config
+    # flags, so add that flag and gperftools' Windows import libraries to the
+    # installed .pc file. The extra libs must come after -ltcmalloc_minimal.
+    tcmalloc_pc="$(pkg-config --variable=pcfiledir libtcmalloc_minimal)/libtcmalloc_minimal.pc"
+    sed -i 's|^Libs: -L${libdir} -ltcmalloc_minimal$|Libs: -L${libdir} -Wl,-u__tcmalloc -ltcmalloc_minimal|' "${tcmalloc_pc}"
+    sed -i 's|^Libs.private:.*|& -lpsapi -lsynchronization -lshlwapi|' "${tcmalloc_pc}"
+    if ! grep -q -- '-Wl,-u__tcmalloc' "${tcmalloc_pc}" || ! grep -q -- '-lsynchronization' "${tcmalloc_pc}"; then
+      echo "ERROR: failed to add tcmalloc link flags to ${tcmalloc_pc}" >&2
+      exit 1
+    fi
   fi
   tcmalloc_version="$(pkg-config --modversion libtcmalloc_minimal)"
   echo "- tcmalloc: gperftools ${tcmalloc_version} (libtcmalloc_minimal, static, libunwind disabled), source: ${tcmalloc_url:-cached gperftools}" >>"${BUILD_INFO}"
