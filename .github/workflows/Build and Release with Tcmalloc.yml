@@ -57,7 +57,7 @@ jobs:
           - x86_64-unknown-linux-musl
           - i686-unknown-linux-musl
         variant:
-          - default
+          - default_malloc
           - gperftools
         ssl_lib:
           - openssl
@@ -99,10 +99,7 @@ jobs:
           if [ "${VARIANT}" = "gperftools" ]; then
             VARIANT_SUFFIX="_gperftools"
           fi
-          SSL_SUFFIX=""
-          if [ "${SSL_LIB}" = "libressl" ]; then
-            SSL_SUFFIX="_libressl"
-          fi
+          SSL_SUFFIX="_${SSL_LIB}"
           ARCHIVE_NAME="aria2-${CROSS_HOST//-unknown/}${SSL_SUFFIX}${VARIANT_SUFFIX}_static.zip"
           echo "ARCHIVE_NAME=${ARCHIVE_NAME}" >> $GITHUB_ENV
           zip -j9v "/tmp/${ARCHIVE_NAME}" "${GITHUB_WORKSPACE}"/aria2c*
