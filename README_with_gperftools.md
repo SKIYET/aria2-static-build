@@ -22,14 +22,14 @@ Or download from [latest release](https://github.com/abcfy2/aria2-static-build/r
 
 ## GitHub Actions build variants
 
-For every Linux/musl target the workflow builds both variants with both SSL libraries:
+For every Linux/musl target the workflow builds two allocator variants with both SSL libraries. The `variant` matrix labels are `default_malloc` (musl default allocator) and `gperftools` (tcmalloc):
 
-- `build.sh` + OpenSSL produces `aria2-<target>_static.zip`
-- `build_with_gperftools.sh` + OpenSSL produces `aria2-<target>_gperftools_static.zip`
+- `build.sh` + OpenSSL produces `aria2-<target>_openssl_static.zip`
+- `build_with_gperftools.sh` + OpenSSL produces `aria2-<target>_openssl_gperftools_static.zip`
 - `build.sh` + LibreSSL produces `aria2-<target>_libressl_static.zip`
 - `build_with_gperftools.sh` + LibreSSL produces `aria2-<target>_libressl_gperftools_static.zip`
 
-The `ssl_lib` matrix selects OpenSSL or LibreSSL, and the chosen value is converted to `USE_LIBRESSL` for the build scripts. Each combination builds in a separate job, so their outputs do not overwrite each other. Windows/MinGW targets use `build.sh` only; gperftools is not used on Windows.
+The `ssl_lib` matrix selects OpenSSL or LibreSSL, and the chosen value is converted to `USE_LIBRESSL` for the build scripts. The SSL library is always part of the Linux/musl archive name. The allocator is indicated by the `_gperftools` suffix; the default malloc variant has no allocator suffix. Each combination builds in a separate job, so their outputs do not overwrite each other. Windows/MinGW targets use `build.sh` only; gperftools is not used on Windows. Their artifact names are unchanged and they currently build with OpenSSL.
 
 ## Android users NOTE
 
