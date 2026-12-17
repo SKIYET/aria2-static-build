@@ -182,7 +182,11 @@ else
   SSL=OpenSSL
 fi
 
-echo "## Build Info - ${CROSS_HOST} with ${SSL} and ${ZLIB}" >"${BUILD_INFO}"
+ALLOCATOR_TITLE=""
+if [ x"${USE_TCMALLOC}" = x1 ]; then
+  ALLOCATOR_TITLE=" [gperftools]"
+fi
+echo "## Build Info - ${CROSS_HOST} with ${SSL} and ${ZLIB}${ALLOCATOR_TITLE}" >"${BUILD_INFO}"
 echo "Building using these dependencies:" >>"${BUILD_INFO}"
 
 prepare_cmake() {
