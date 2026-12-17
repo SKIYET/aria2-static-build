@@ -62,7 +62,7 @@ jobs:
           - mimalloc
         ssl_lib:
           - openssl
-          - libressl
+          #- libressl
         # Each target and variant is built with both SSL libraries.
     steps:
       - name: Checkout
