@@ -1,4 +1,4 @@
-name: "Build and Release with Malloc"
+name: "Build and Release"
 
 on:
   push:
@@ -62,7 +62,7 @@ jobs:
           - mimalloc
         ssl_lib:
           - openssl
-          #- libressl
+          - libressl
         # Each target and variant is built with both SSL libraries.
     steps:
       - name: Checkout
@@ -88,7 +88,7 @@ jobs:
           if [ "${VARIANT}" = "gperftools" ]; then
             bash "${GITHUB_WORKSPACE}/build_with_gperftools.sh"
           else
-            bash "${GITHUB_WORKSPACE}/build.sh"
+            bash "${GITHUB_WORKSPACE}/build_with_malloc.sh"
           fi
       - name: zip archiving
         env:
@@ -126,7 +126,7 @@ jobs:
           body_path: "${{ github.workspace }}/build_info.md"
           append_body: true
 
-  # Windows/MinGW builds use build.sh only. gperftools/tcmalloc and mimalloc
+  # Windows/MinGW builds use build_with_malloc.sh only. gperftools/tcmalloc and mimalloc
   # are limited to Linux/musl; gperftools' Windows CRT patching is preliminary
   # and unreliable, and mimalloc is only wired into the Linux/musl build path.
   static-build-mingw:
@@ -156,7 +156,7 @@ jobs:
             export ARIA2_VER="${GITHUB_REF#refs/*/}"
             echo "ARIA2_VER=${ARIA2_VER}" >> $GITHUB_ENV
           fi
-          bash "${GITHUB_WORKSPACE}/build.sh"
+          bash "${GITHUB_WORKSPACE}/build_with_malloc.sh"
       - name: zip archiving
         env:
           CROSS_HOST: "${{ matrix.cross_host }}"
