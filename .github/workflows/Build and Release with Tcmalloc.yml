@@ -126,9 +126,8 @@ jobs:
           body_path: "${{ github.workspace }}/build_info.md"
           append_body: true
 
-  # MinGW builds the same two variants. The gperftools variant uses gperftools'
-  # Windows patching allocator and therefore requires Windows 8 or newer; the
-  # default build.sh variant remains unchanged.
+  # Windows/MinGW builds use build.sh only. gperftools/tcmalloc is limited to
+  # Linux/musl because its Windows CRT patching is preliminary and unreliable.
   static-build-mingw:
     runs-on: ubuntu-latest
     container: "ghcr.io/abcfy2/mingw-cross-toolchain-ubuntu:${{ matrix.cross_host }}"
@@ -138,9 +137,6 @@ jobs:
         cross_host:
           - x86_64-w64-mingw32
           - i686-w64-mingw32
-        variant:
-          - default
-          - gperftools
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -154,28 +150,23 @@ jobs:
       - name: compile
         env:
           CROSS_HOST: "${{ matrix.cross_host }}"
-          VARIANT: "${{ matrix.variant }}"
         run: |
           if [ "${GITHUB_EVENT_NAME}" = release ]; then
             export ARIA2_VER="${GITHUB_REF#refs/*/}"
             echo "ARIA2_VER=${ARIA2_VER}" >> $GITHUB_ENV
           fi
-          if [ "${VARIANT}" = "gperftools" ]; then
-            bash "${GITHUB_WORKSPACE}/build_with_gperftools.sh"
-          else
-            bash "${GITHUB_WORKSPACE}/build.sh"
-          fi
+          bash "${GITHUB_WORKSPACE}/build.sh"
       - name: zip archiving
         env:
           CROSS_HOST: "${{ matrix.cross_host }}"
-          VARIANT: "${{ matrix.variant }}"
+          # USE_LIBRESSL: "${{ matrix.use_libressl }}"
         run: |
           apt install -y zip
-          VARIANT_SUFFIX=""
-          if [ "${VARIANT}" = "gperftools" ]; then
-            VARIANT_SUFFIX="_gperftools"
+          if [ x"${USE_LIBRESSL}" = x"1" ]; then
+            ARCHIVE_NAME="aria2-${CROSS_HOST//-unknown/}_libressl_static.zip"
+          else
+            ARCHIVE_NAME="aria2-${CROSS_HOST//-unknown/}_static.zip"
           fi
-          ARCHIVE_NAME="aria2-${CROSS_HOST//-unknown/}${VARIANT_SUFFIX}_static.zip"
           echo "ARCHIVE_NAME=${ARCHIVE_NAME}" >> $GITHUB_ENV
           zip -j9v "/tmp/${ARCHIVE_NAME}" "${GITHUB_WORKSPACE}"/aria2c*
         shell: bash
