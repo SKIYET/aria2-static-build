@@ -2,7 +2,7 @@
 
 # This script is for static cross compiling
 # Please run this script in docker image: abcfy2/musl-cross-toolchain-ubuntu:${CROSS_HOST}
-# E.g: docker run --rm -v `git rev-parse --show-toplevel`:/build abcfy2/musl-cross-toolchain-ubuntu:arm-unknown-linux-musleabi /build/build.sh
+# E.g: docker run --rm -v `git rev-parse --show-toplevel`:/build abcfy2/musl-cross-toolchain-ubuntu:arm-unknown-linux-musleabi /build/build_with_malloc.sh
 # Artifacts will copy to the same directory.
 
 set -o pipefail
@@ -53,7 +53,7 @@ MIMALLOC_VER="${MIMALLOC_VER:-3.7.2}"
 if [ x"${USE_MIMALLOC}" = x1 ]; then
   case "${CROSS_HOST}" in
     *mingw*)
-      echo "ERROR: mimalloc builds are only supported for Linux/musl targets; use build.sh without USE_MIMALLOC for Windows/MinGW." >&2
+      echo "ERROR: mimalloc builds are only supported for Linux/musl targets; use build_with_malloc.sh without USE_MIMALLOC for Windows/MinGW." >&2
       exit 1
       ;;
   esac
