@@ -14,7 +14,7 @@
 
 7.Use `build_with_malloc.sh` with `ALLOCATOR=default` for the Windows/MinGW build path instead of `build.sh`.
 
-8. After full tests, the best for aria2 in linux is default malloc. The others cannot properly free the memory in time.
+8. After full tests, the best choice for aria2 in linux is default malloc. The others cannot properly free the memory in time.
 
 # aria2-static-build
 
