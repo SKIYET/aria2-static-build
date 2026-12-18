@@ -14,7 +14,7 @@
 
 7.Use `build_with_malloc.sh` with `ALLOCATOR=default` for the Windows/MinGW build path instead of `build.sh`.
 
-8. After full tests, the best choice for aria2 in linux is default malloc. The others cannot properly free the memory in time.
+8.Use `build_with_malloc.sh` with `ALLOCATOR=default` for the Linux default build path too.
 
 # aria2-static-build
 
@@ -32,13 +32,13 @@ Or download from [latest release](https://github.com/abcfy2/aria2-static-build/r
 
 For every Linux/musl target the workflow builds four allocator variants with OpenSSL. LibreSSL is currently commented out in the `ssl_lib` matrix and can be re-enabled later. The `variant` matrix labels are `default_malloc` (musl default allocator), `gperftools` (tcmalloc), `mimalloc` (mimalloc), and `jemalloc` (jemalloc):
 
-- `build.sh` + OpenSSL produces `aria2-<target>_openssl_static.zip`
+- `build_with_malloc.sh` with `ALLOCATOR=default` + OpenSSL produces `aria2-<target>_openssl_static.zip`
 - `build_with_malloc.sh` with `ALLOCATOR=gperftools` + OpenSSL produces `aria2-<target>_openssl_gperftools_static.zip`
 - `build_with_malloc.sh` with `ALLOCATOR=mimalloc` + OpenSSL produces `aria2-<target>_openssl_mimalloc_static.zip`
 - `build_with_malloc.sh` with `ALLOCATOR=jemalloc` + OpenSSL produces `aria2-<target>_openssl_jemalloc_static.zip`
 - If LibreSSL is re-enabled in the matrix, the corresponding archives get the `_libressl` suffix instead of `_openssl`.
 
-The `ssl_lib` matrix selects the SSL library, and the chosen value is converted to `USE_LIBRESSL` for the build scripts. `gperftools`, `mimalloc`, and `jemalloc` set `ALLOCATOR` for `build_with_malloc.sh`; `default_malloc` uses `build.sh` on Linux/musl. The SSL library is always part of the Linux/musl archive name. The allocator is indicated by the `_gperftools`, `_mimalloc`, or `_jemalloc` suffix; the default malloc variant has no allocator suffix. Each combination builds in a separate job, so their outputs do not overwrite each other. Windows/MinGW targets use `build_with_malloc.sh` with `ALLOCATOR=default`; jemalloc, gperftools, and mimalloc are not enabled on Windows. Their artifact names are unchanged and they currently build with OpenSSL.
+The `ssl_lib` matrix selects the SSL library, and the chosen value is converted to `USE_LIBRESSL` for the build scripts. All Linux/musl variants set `ALLOCATOR` for `build_with_malloc.sh`; `default_malloc` uses `ALLOCATOR=default`, while `gperftools`, `mimalloc`, and `jemalloc` select their respective allocators. The SSL library is always part of the Linux/musl archive name. The allocator is indicated by the `_gperftools`, `_mimalloc`, or `_jemalloc` suffix; the default malloc variant has no allocator suffix. Each combination builds in a separate job, so their outputs do not overwrite each other. Windows/MinGW targets use `build_with_malloc.sh` with `ALLOCATOR=default`; jemalloc, gperftools, and mimalloc are not enabled on Windows. Their artifact names are unchanged and they currently build with OpenSSL.
 
 ## Android users NOTE
 
@@ -89,7 +89,7 @@ Requirements:
 
 ```sh
 # default allocator (Linux/musl):
-docker run --rm -v `pwd`:/build abcfy2/musl-cross-toolchain-ubuntu:${CROSS_HOST} bash /build/build.sh
+docker run --rm -v `pwd`:/build -e ALLOCATOR=default abcfy2/musl-cross-toolchain-ubuntu:${CROSS_HOST} bash /build/build_with_malloc.sh
 
 # gperftools/tcmalloc (Linux/musl only):
 docker run --rm -v `pwd`:/build -e ALLOCATOR=gperftools abcfy2/musl-cross-toolchain-ubuntu:${CROSS_HOST} bash /build/build_with_malloc.sh
@@ -103,6 +103,8 @@ docker run --rm -v `pwd`:/build -e ALLOCATOR=jemalloc abcfy2/musl-cross-toolchai
 # For MinGW/Windows, use build_with_malloc.sh with the default allocator:
 docker run --rm -v `pwd`:/build -e ALLOCATOR=default abcfy2/mingw-cross-toolchain-ubuntu:${CROSS_HOST} bash /build/build_with_malloc.sh
 ```
+
+The historical `build.sh` remains available for manual compatibility, but the workflows now invoke `build_with_malloc.sh` for both Linux/musl and Windows/MinGW.
 
 > You can also use my GHCR image as alternative: [ghcr.io/abcfy2/musl-cross-toolchain-ubuntu](https://github.com/abcfy2/docker-musl-cross-toolchain-ubuntu/pkgs/container/musl-cross-toolchain-ubuntu) and [ghcr.io/abcfy2/mingw-cross-toolchain-ubuntu](https://github.com/abcfy2/docker-mingw-cross-toolchain-ubuntu/pkgs/container/mingw-cross-toolchain-ubuntu)
 
