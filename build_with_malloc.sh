@@ -1,8 +1,11 @@
 #!/bin/bash -e
 
 # This script is for static cross compiling
-# Please run this script in docker image: abcfy2/musl-cross-toolchain-ubuntu:${CROSS_HOST}
-# E.g: docker run --rm -v `git rev-parse --show-toplevel`:/build abcfy2/musl-cross-toolchain-ubuntu:arm-unknown-linux-musleabi /build/build_with_malloc.sh
+# Linux/musl: abcfy2/musl-cross-toolchain-ubuntu:${CROSS_HOST}
+#   with ALLOCATOR=default|gperftools|mimalloc|jemalloc
+# Windows/MinGW: abcfy2/mingw-cross-toolchain-ubuntu:${CROSS_HOST}
+#   with ALLOCATOR=default
+# E.g: docker run --rm -v `git rev-parse --show-toplevel`:/build -e ALLOCATOR=default abcfy2/musl-cross-toolchain-ubuntu:arm-unknown-linux-musleabi /build/build_with_malloc.sh
 # Artifacts will copy to the same directory.
 
 set -o pipefail
@@ -50,29 +53,51 @@ export USE_ZLIB_NG="${USE_ZLIB_NG:-1}"
 ALLOCATOR="${ALLOCATOR:-}"
 MIMALLOC_VER="${MIMALLOC_VER:-3.7.2}"
 GPERFTOOLS_VER="${GPERFTOOLS_VER:-2.19.3}"
-
-case "${CROSS_HOST}" in
-  *mingw*)
-    echo "ERROR: build_with_malloc.sh is only for Linux/musl targets; use build.sh for Windows/MinGW." >&2
-    exit 1
-    ;;
-esac
+JEMALLOC_VER="${JEMALLOC_VER:-5.4.0}"
 
 case "${ALLOCATOR}" in
+  default|default_malloc)
+    USE_TCMALLOC=0
+    USE_MIMALLOC=0
+    USE_JEMALLOC=0
+    ;;
   gperftools)
     USE_TCMALLOC=1
     USE_MIMALLOC=0
+    USE_JEMALLOC=0
     ;;
   mimalloc)
     USE_TCMALLOC=0
     USE_MIMALLOC=1
+    USE_JEMALLOC=0
+    ;;
+  jemalloc)
+    USE_TCMALLOC=0
+    USE_MIMALLOC=0
+    USE_JEMALLOC=1
     ;;
   *)
-    echo "ERROR: set ALLOCATOR=gperftools or ALLOCATOR=mimalloc." >&2
+    echo "ERROR: set ALLOCATOR=default, ALLOCATOR=gperftools, ALLOCATOR=mimalloc, or ALLOCATOR=jemalloc." >&2
     exit 1
     ;;
 esac
-export USE_TCMALLOC USE_MIMALLOC
+export USE_TCMALLOC USE_MIMALLOC USE_JEMALLOC
+
+# The MinGW build currently uses the default allocator only. The allocator
+# variants are validated on Linux/musl; keep Windows explicit so it cannot
+# silently attempt an unsupported combination.
+case "${CROSS_HOST}" in
+  *mingw*)
+    case "${ALLOCATOR}" in
+      default|default_malloc)
+        ;;
+      *)
+        echo "ERROR: Windows/MinGW build supports only ALLOCATOR=default (Linux allocator variants are not enabled for MinGW)." >&2
+        exit 1
+        ;;
+    esac
+    ;;
+esac
 
 retry() {
   # max retry 15 times
@@ -134,6 +159,7 @@ apt install -y g++ \
   patch \
   wget \
   git \
+  bzip2 \
   unzip
 
 BUILD_ARCH="$(gcc -dumpmachine)"
@@ -196,6 +222,8 @@ if [ x"${USE_TCMALLOC}" = x1 ]; then
   ALLOCATOR_TITLE=" [gperftools]"
 elif [ x"${USE_MIMALLOC}" = x1 ]; then
   ALLOCATOR_TITLE=" [mimalloc]"
+elif [ x"${USE_JEMALLOC}" = x1 ]; then
+  ALLOCATOR_TITLE=" [jemalloc]"
 fi
 
 echo "## Build Info - ${CROSS_HOST} with ${SSL} and ${ZLIB}${ALLOCATOR_TITLE}" >"${BUILD_INFO}"
@@ -565,6 +593,50 @@ prepare_mimalloc() {
   echo "- mimalloc: ${mimalloc_pkg_ver} (static, MI_OVERRIDE=ON, MI_OVERRIDE_CXX=OFF, MI_LIBC_MUSL=ON), source: ${mimalloc_url:-cached mimalloc}" >>"${BUILD_INFO}"
 }
 
+prepare_jemalloc() {
+  if [ x"${USE_JEMALLOC}" != x1 ]; then
+    return 0
+  fi
+  jemalloc_ver="${JEMALLOC_VER}"
+  jemalloc_archive="jemalloc-${jemalloc_ver}.tar.bz2"
+  jemalloc_url="https://github.com/jemalloc/jemalloc/releases/download/${jemalloc_ver}/${jemalloc_archive}"
+  if [ x"${USE_CHINA_MIRROR}" = x1 ]; then
+    jemalloc_url="https://gh-proxy.org/${jemalloc_url}"
+  fi
+  if [ ! -f "${DOWNLOADS_DIR}/${jemalloc_archive}" ]; then
+    retry wget -cT10 -O "${DOWNLOADS_DIR}/${jemalloc_archive}.part" "${jemalloc_url}"
+    mv -fv "${DOWNLOADS_DIR}/${jemalloc_archive}.part" "${DOWNLOADS_DIR}/${jemalloc_archive}"
+  fi
+  rm -rf "/usr/src/jemalloc-${jemalloc_ver}"
+  mkdir -p "/usr/src/jemalloc-${jemalloc_ver}"
+  tar -xjf "${DOWNLOADS_DIR}/${jemalloc_archive}" --strip-components=1 -C "/usr/src/jemalloc-${jemalloc_ver}"
+  cd "/usr/src/jemalloc-${jemalloc_ver}"
+  # Build only the static allocator. aria2's configure has a native
+  # --with-jemalloc option; the private static dependencies are supplied via
+  # LIBS by --libs --static jemalloc (see build_aria2).
+  ./configure \
+    --host="${CROSS_HOST}" \
+    --build="${BUILD_ARCH}" \
+    --prefix="${CROSS_PREFIX}" \
+    --enable-static \
+    --disable-shared \
+    --enable-silent-rules \
+    --disable-doc
+  make -j"$(nproc)"
+  make install
+  if ! pkg-config --exists jemalloc; then
+    echo "ERROR: jemalloc.pc was not found after installing jemalloc" >&2
+    exit 1
+  fi
+  jemalloc_libdir="$(pkg-config --variable=libdir jemalloc)"
+  if [ ! -f "${jemalloc_libdir}/libjemalloc.a" ]; then
+    echo "ERROR: static libjemalloc.a was not found in ${jemalloc_libdir}" >&2
+    exit 1
+  fi
+  jemalloc_pkg_ver="$(pkg-config --modversion jemalloc)"
+  echo "- jemalloc: ${jemalloc_pkg_ver} (static, --with-jemalloc), source: ${jemalloc_url:-cached jemalloc}" >>"${BUILD_INFO}"
+}
+
 build_aria2() {
   if [ -n "${ARIA2_VER}" ]; then
     aria2_tag="${ARIA2_VER}"
@@ -626,9 +698,16 @@ build_aria2() {
     # (for example -lpthread, -lrt and -latomic when required).
     ALLOCATOR_STATIC_LIBS="$(pkg-config --libs --static mimalloc)"
   fi
+  if [ x"${USE_JEMALLOC}" = x1 ]; then
+    ARIA2_EXT_CONF="--with-jemalloc"
+    # --with-jemalloc makes configure link jemalloc, but a static link also
+    # needs jemalloc's private dependencies (pthread, dl, m, ...).
+    ALLOCATOR_STATIC_LIBS="$(pkg-config --libs --static jemalloc)"
+  fi
   # aria2's configure has no --with-mimalloc option. Putting libmimalloc in
   # LIBS makes the final static link resolve malloc/free from libmimalloc.a
   # before the libc fallback, since automake appends LIBS after the objects.
+  # jemalloc uses --with-jemalloc, and its static dependencies are in LIBS too.
   LIBS="${ALLOCATOR_STATIC_LIBS} ${LIBS}" ./configure --host="${CROSS_HOST}" --prefix="${CROSS_PREFIX}" --enable-static --disable-shared --enable-silent-rules --without-wintls ${ARIA2_EXT_CONF} ARIA2_STATIC=yes
   make -j$(nproc)
   make install
@@ -704,6 +783,30 @@ verify_mimalloc() {
   echo "MIMALLOC CHECK OK: libmimalloc.a is statically linked into aria2c"
 }
 
+verify_jemalloc() {
+  if [ x"${USE_JEMALLOC}" != x1 ]; then
+    return 0
+  fi
+  aria2_bins=( "${CROSS_PREFIX}"/bin/aria2c* )
+  if [ ! -f "${aria2_bins[0]}" ]; then
+    echo "ERROR: aria2c binary was not found in ${CROSS_PREFIX}/bin" >&2
+    exit 1
+  fi
+  if ! grep -q 'jemalloc_bg_thd' < <(strings "${aria2_bins[@]}"); then
+    echo "ERROR: jemalloc was requested, but libjemalloc was not linked into aria2c" >&2
+    exit 1
+  fi
+  if [ x"${TARGET_HOST}" = xLinux ]; then
+    aria2_file_info="$(LC_ALL=C file "${aria2_bins[0]}")"
+    if [[ "${aria2_file_info}" != *"statically linked"* ]]; then
+      echo "ERROR: aria2c is not a statically linked executable" >&2
+      echo "${aria2_file_info}" >&2
+      exit 1
+    fi
+  fi
+  echo "JEMALLOC CHECK OK: libjemalloc.a is statically linked into aria2c"
+}
+
 prepare_cmake
 prepare_ninja
 prepare_zlib
@@ -718,9 +821,11 @@ if [ x"${USE_TCMALLOC}" = x1 ]; then
   prepare_tcmalloc
 fi
 prepare_mimalloc
+prepare_jemalloc
 build_aria2
 verify_tcmalloc
 verify_mimalloc
+verify_jemalloc
 get_build_info
 # mips test will hang, I don't know why. So I just ignore test failures.
 case "${CROSS_HOST}" in
