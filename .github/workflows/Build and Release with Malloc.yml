@@ -85,14 +85,7 @@ jobs:
             export ARIA2_VER="${GITHUB_REF#refs/*/}"
             echo "ARIA2_VER=${ARIA2_VER}" >> $GITHUB_ENV
           fi
-          if [ "${VARIANT}" = "default_malloc" ]; then
-            bash "${GITHUB_WORKSPACE}/build.sh"
-          elif [ "${VARIANT}" = "gperftools" ] || [ "${VARIANT}" = "mimalloc" ] || [ "${VARIANT}" = "jemalloc" ]; then
-            ALLOCATOR="${VARIANT}" bash "${GITHUB_WORKSPACE}/build_with_malloc.sh"
-          else
-            echo "Unknown allocator variant: ${VARIANT}" >&2
-            exit 1
-          fi
+          ALLOCATOR="${VARIANT}" bash "${GITHUB_WORKSPACE}/build_with_malloc.sh"
       - name: zip archiving
         env:
           CROSS_HOST: "${{ matrix.cross_host }}"
