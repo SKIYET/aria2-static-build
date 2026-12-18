@@ -2,10 +2,10 @@
 
 # This script is for static cross compiling
 # Linux/musl: abcfy2/musl-cross-toolchain-ubuntu:${CROSS_HOST}
-#   with ALLOCATOR=default|gperftools|mimalloc|jemalloc
+#   with ALLOCATOR=default_malloc|gperftools|mimalloc|jemalloc
 # Windows/MinGW: abcfy2/mingw-cross-toolchain-ubuntu:${CROSS_HOST}
-#   with ALLOCATOR=default
-# E.g: docker run --rm -v `git rev-parse --show-toplevel`:/build -e ALLOCATOR=default abcfy2/musl-cross-toolchain-ubuntu:arm-unknown-linux-musleabi /build/build_with_malloc.sh
+#   with ALLOCATOR=default_malloc
+# E.g: docker run --rm -v `git rev-parse --show-toplevel`:/build -e ALLOCATOR=default_malloc abcfy2/musl-cross-toolchain-ubuntu:arm-unknown-linux-musleabi /build/build_with_malloc.sh
 # Artifacts will copy to the same directory.
 
 set -o pipefail
@@ -77,7 +77,7 @@ case "${ALLOCATOR}" in
     USE_JEMALLOC=1
     ;;
   *)
-    echo "ERROR: set ALLOCATOR=default, ALLOCATOR=gperftools, ALLOCATOR=mimalloc, or ALLOCATOR=jemalloc." >&2
+    echo "ERROR: set ALLOCATOR=default_malloc, ALLOCATOR=gperftools, ALLOCATOR=mimalloc, or ALLOCATOR=jemalloc." >&2
     exit 1
     ;;
 esac
@@ -92,7 +92,7 @@ case "${CROSS_HOST}" in
       default|default_malloc)
         ;;
       *)
-        echo "ERROR: Windows/MinGW build supports only ALLOCATOR=default (Linux allocator variants are not enabled for MinGW)." >&2
+        echo "ERROR: Windows/MinGW build supports only ALLOCATOR=default_malloc (Linux allocator variants are not enabled for MinGW)." >&2
         exit 1
         ;;
     esac
