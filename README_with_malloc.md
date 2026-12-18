@@ -10,7 +10,9 @@
 
 5.Add an optional static mimalloc build for Linux (musl) with `ALLOCATOR=mimalloc`.
 
-6. The libressl will lead to lower performance and the 3rd malloc including gperftools and mimalloc will increase memory consumption without freeing memory in time. Subsequently, the default malloc and openssl is the best for aria2.
+6.Add an optional static jemalloc build for Linux (musl) with `ALLOCATOR=jemalloc`.
+
+7.Use `build_with_malloc.sh` with `ALLOCATOR=default` for the Windows/MinGW build path instead of `build.sh`.
 
 # aria2-static-build
 
@@ -26,14 +28,15 @@ Or download from [latest release](https://github.com/abcfy2/aria2-static-build/r
 
 ## GitHub Actions build variants
 
-For every Linux/musl target the workflow builds three allocator variants with OpenSSL. LibreSSL is currently commented out in the `ssl_lib` matrix and can be re-enabled later. The `variant` matrix labels are `default_malloc` (musl default allocator), `gperftools` (tcmalloc), and `mimalloc` (mimalloc):
+For every Linux/musl target the workflow builds four allocator variants with OpenSSL. LibreSSL is currently commented out in the `ssl_lib` matrix and can be re-enabled later. The `variant` matrix labels are `default_malloc` (musl default allocator), `gperftools` (tcmalloc), `mimalloc` (mimalloc), and `jemalloc` (jemalloc):
 
 - `build.sh` + OpenSSL produces `aria2-<target>_openssl_static.zip`
 - `build_with_malloc.sh` with `ALLOCATOR=gperftools` + OpenSSL produces `aria2-<target>_openssl_gperftools_static.zip`
 - `build_with_malloc.sh` with `ALLOCATOR=mimalloc` + OpenSSL produces `aria2-<target>_openssl_mimalloc_static.zip`
+- `build_with_malloc.sh` with `ALLOCATOR=jemalloc` + OpenSSL produces `aria2-<target>_openssl_jemalloc_static.zip`
 - If LibreSSL is re-enabled in the matrix, the corresponding archives get the `_libressl` suffix instead of `_openssl`.
 
-The `ssl_lib` matrix selects the SSL library, and the chosen value is converted to `USE_LIBRESSL` for the build scripts. `gperftools` and `mimalloc` set `ALLOCATOR` for `build_with_malloc.sh`; `default_malloc` uses `build.sh`. The SSL library is always part of the Linux/musl archive name. The allocator is indicated by the `_gperftools` or `_mimalloc` suffix; the default malloc variant has no allocator suffix. Each combination builds in a separate job, so their outputs do not overwrite each other. Windows/MinGW targets use `build.sh` only; gperftools and mimalloc are not used on Windows. Their artifact names are unchanged and they currently build with OpenSSL.
+The `ssl_lib` matrix selects the SSL library, and the chosen value is converted to `USE_LIBRESSL` for the build scripts. `gperftools`, `mimalloc`, and `jemalloc` set `ALLOCATOR` for `build_with_malloc.sh`; `default_malloc` uses `build.sh` on Linux/musl. The SSL library is always part of the Linux/musl archive name. The allocator is indicated by the `_gperftools`, `_mimalloc`, or `_jemalloc` suffix; the default malloc variant has no allocator suffix. Each combination builds in a separate job, so their outputs do not overwrite each other. Windows/MinGW targets use `build_with_malloc.sh` with `ALLOCATOR=default`; jemalloc, gperftools, and mimalloc are not enabled on Windows. Their artifact names are unchanged and they currently build with OpenSSL.
 
 ## Android users NOTE
 
@@ -83,7 +86,7 @@ Requirements:
 - docker
 
 ```sh
-# default allocator (also used for Windows/MinGW):
+# default allocator (Linux/musl):
 docker run --rm -v `pwd`:/build abcfy2/musl-cross-toolchain-ubuntu:${CROSS_HOST} bash /build/build.sh
 
 # gperftools/tcmalloc (Linux/musl only):
@@ -92,8 +95,11 @@ docker run --rm -v `pwd`:/build -e ALLOCATOR=gperftools abcfy2/musl-cross-toolch
 # mimalloc (Linux/musl only):
 docker run --rm -v `pwd`:/build -e ALLOCATOR=mimalloc abcfy2/musl-cross-toolchain-ubuntu:${CROSS_HOST} bash /build/build_with_malloc.sh
 
-# For MinGW/Windows use build.sh only; gperftools and mimalloc are not used on Windows:
-docker run --rm -v `pwd`:/build abcfy2/mingw-cross-toolchain-ubuntu:${CROSS_HOST} bash /build/build.sh
+# jemalloc (Linux/musl only):
+docker run --rm -v `pwd`:/build -e ALLOCATOR=jemalloc abcfy2/musl-cross-toolchain-ubuntu:${CROSS_HOST} bash /build/build_with_malloc.sh
+
+# For MinGW/Windows, use build_with_malloc.sh with the default allocator:
+docker run --rm -v `pwd`:/build -e ALLOCATOR=default abcfy2/mingw-cross-toolchain-ubuntu:${CROSS_HOST} bash /build/build_with_malloc.sh
 ```
 
 > You can also use my GHCR image as alternative: [ghcr.io/abcfy2/musl-cross-toolchain-ubuntu](https://github.com/abcfy2/docker-musl-cross-toolchain-ubuntu/pkgs/container/musl-cross-toolchain-ubuntu) and [ghcr.io/abcfy2/mingw-cross-toolchain-ubuntu](https://github.com/abcfy2/docker-mingw-cross-toolchain-ubuntu/pkgs/container/mingw-cross-toolchain-ubuntu)
@@ -111,7 +117,7 @@ All avaliable `CROSS_HOST` can be found in [Tags](https://hub.docker.com/r/abcfy
 - x86_64-unknown-linux-musl
 - i686-unknown-linux-musl
 
-MinGW/Windows targets use `build.sh`, not `build_with_malloc.sh`; allocator variants are Linux/musl only. If you want to build for another platform, you may have to modify `build.sh` or `build_with_malloc.sh` to suit it.
+MinGW/Windows targets use `build_with_malloc.sh` with `ALLOCATOR=default`; the jemalloc, gperftools, and mimalloc variants are Linux/musl only. If you want to build for another platform, you may have to modify `build.sh` or `build_with_malloc.sh` to suit it.
 
 ## tcmalloc (gperftools)
 
@@ -119,7 +125,7 @@ Select the gperftools/tcmalloc variant with `ALLOCATOR=gperftools` when using `b
 
 `libunwind` is intentionally not built: `--enable-minimal` does not compile tcmalloc's profilers or stacktrace code, so `libunwind` is not a dependency.
 
-Windows/MinGW builds do not use tcmalloc; use `build.sh` for them. gperftools' Windows CRT patching is preliminary and unreliable (it hangs on 32-bit Windows and crashes under Wine), so it is intentionally excluded from this build.
+Windows/MinGW builds use `build_with_malloc.sh` with `ALLOCATOR=default` and do not use tcmalloc. gperftools' Windows CRT patching is preliminary and unreliable (it hangs on 32-bit Windows and crashes under Wine), so it is intentionally excluded from this build.
 
 The build verifies that the final `aria2c` is statically linked on Linux and contains tcmalloc; it fails instead of silently producing a binary without tcmalloc.
 
@@ -129,7 +135,21 @@ Select the mimalloc variant with `ALLOCATOR=mimalloc` when using `build_with_mal
 
 aria2's `configure` has no `--with-mimalloc` option, so the build script passes the static mimalloc libraries through `LIBS` at the end of the link line. The final binary is checked to be statically linked and to contain the mimalloc environment-variable marker (`MIMALLOC_`).
 
-mimalloc is only wired into Linux/musl builds. Windows/MinGW builds use `build.sh`. `build_with_malloc.sh` requires exactly one `ALLOCATOR` (`gperftools` or `mimalloc`).
+mimalloc is only wired into Linux/musl builds. Windows/MinGW builds use `build_with_malloc.sh` with `ALLOCATOR=default`. `build_with_malloc.sh` requires exactly one `ALLOCATOR` (`default`, `gperftools`, `mimalloc`, or `jemalloc`).
+
+## jemalloc
+
+Select the jemalloc variant with `ALLOCATOR=jemalloc` when using `build_with_malloc.sh`. The build script builds jemalloc `5.4.0` by default (`JEMALLOC_VER` overrides it) as a static library with `--enable-static --disable-shared --disable-doc`, then links `libjemalloc.a` into `aria2c`.
+
+aria2's configure has a native `--with-jemalloc` option. The build script enables it and also passes `pkg-config --libs --static jemalloc` through `LIBS`, so jemalloc's private static dependencies are included. The final Linux binary is checked to be statically linked and to contain the jemalloc marker (`jemalloc_bg_thd`).
+
+jemalloc is only wired into Linux/musl builds. Windows/MinGW builds use `build_with_malloc.sh` with `ALLOCATOR=default`. The script requires exactly one `ALLOCATOR` (`default`, `gperftools`, `mimalloc`, or `jemalloc`).
+
+At runtime, jemalloc-specific options can be set with the standard `MALLOC_CONF` environment variable, for example:
+
+```sh
+MALLOC_CONF=background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:1000 ./aria2c ...
+```
 
 You can set more optional environment variables in `docker` command like:
 
@@ -142,7 +162,8 @@ Optional environment variables:
 - `ARIA2_VER`: build specific version of aria2, e.g: `1.36.0`. Default: `master`.
 - `USE_CHINA_MIRROR`: set to `1` will use China mirrors, if you were located in China, please set to `1`. Default: `0`.
 - `USE_ZLIB_NG`: use [zlib-ng](https://github.com/zlib-ng/zlib-ng) instead of [zlib](https://zlib.net/). Default: `1`
-- `USE_LIBRESSL`: use [LibreSSL](https://www.libressl.org/) instead of [OpenSSL](https://www.openssl.org/). Default: `0`. **_NOTE_**, if `CROSS_HOST=x86_64-w64-mingw32` will not use openssl or libressl because aria2 and all dependencies will use WinTLS instead.
-- `ALLOCATOR`: required for `build_with_malloc.sh`; select `gperftools` or `mimalloc`. No default. Linux/musl only; Windows/MinGW builds use `build.sh`.
+- `USE_LIBRESSL`: use [LibreSSL](https://www.libressl.org/) instead of [OpenSSL](https://www.openssl.org/) on Linux/musl. Default: `0`. Windows/MinGW currently builds with OpenSSL; `USE_LIBRESSL` is not used for MinGW.
+- `ALLOCATOR`: required for `build_with_malloc.sh`; select `default` (also `default_malloc`), `gperftools`, `mimalloc`, or `jemalloc`. No default. `gperftools`, `mimalloc`, and `jemalloc` are Linux/musl only; Windows/MinGW builds use `ALLOCATOR=default`.
 - `GPERFTOOLS_VER`: gperftools version to build when `ALLOCATOR=gperftools`. Default: `2.19.3`.
 - `MIMALLOC_VER`: mimalloc version to build when `ALLOCATOR=mimalloc`. Default: `3.7.2`.
+- `JEMALLOC_VER`: jemalloc version to build when `ALLOCATOR=jemalloc`. Default: `5.4.0`.
