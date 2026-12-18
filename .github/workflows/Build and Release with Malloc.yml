@@ -60,6 +60,7 @@ jobs:
           - default_malloc
           - gperftools
           - mimalloc
+          - jemalloc
         ssl_lib:
           - openssl
           #- libressl
@@ -86,7 +87,7 @@ jobs:
           fi
           if [ "${VARIANT}" = "default_malloc" ]; then
             bash "${GITHUB_WORKSPACE}/build.sh"
-          elif [ "${VARIANT}" = "gperftools" ] || [ "${VARIANT}" = "mimalloc" ]; then
+          elif [ "${VARIANT}" = "gperftools" ] || [ "${VARIANT}" = "mimalloc" ] || [ "${VARIANT}" = "jemalloc" ]; then
             ALLOCATOR="${VARIANT}" bash "${GITHUB_WORKSPACE}/build_with_malloc.sh"
           else
             echo "Unknown allocator variant: ${VARIANT}" >&2
@@ -128,9 +129,11 @@ jobs:
           body_path: "${{ github.workspace }}/build_info.md"
           append_body: true
 
-  # Windows/MinGW builds use build.sh only. gperftools/tcmalloc and mimalloc
-  # are limited to Linux/musl; gperftools' Windows CRT patching is preliminary
-  # and unreliable, and mimalloc is only wired into the Linux/musl build path.
+  # Windows/MinGW builds also use build_with_malloc.sh, but with the default
+  # allocator (ALLOCATOR=default). gperftools/tcmalloc, mimalloc, and jemalloc
+  # variants remain limited to Linux/musl; gperftools' Windows CRT patching is
+  # preliminary and unreliable, and the other allocators are only wired into
+  # the Linux/musl build path.
   static-build-mingw:
     runs-on: ubuntu-latest
     container: "ghcr.io/abcfy2/mingw-cross-toolchain-ubuntu:${{ matrix.cross_host }}"
@@ -153,12 +156,13 @@ jobs:
       - name: compile
         env:
           CROSS_HOST: "${{ matrix.cross_host }}"
+          ALLOCATOR: "default"
         run: |
           if [ "${GITHUB_EVENT_NAME}" = release ]; then
             export ARIA2_VER="${GITHUB_REF#refs/*/}"
             echo "ARIA2_VER=${ARIA2_VER}" >> $GITHUB_ENV
           fi
-          bash "${GITHUB_WORKSPACE}/build.sh"
+          ALLOCATOR="${ALLOCATOR}" bash "${GITHUB_WORKSPACE}/build_with_malloc.sh"
       - name: zip archiving
         env:
           CROSS_HOST: "${{ matrix.cross_host }}"
