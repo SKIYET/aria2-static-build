@@ -123,7 +123,7 @@ jobs:
           append_body: true
 
   # Windows/MinGW builds also use build_with_malloc.sh, but with the default
-  # allocator (ALLOCATOR=default). gperftools/tcmalloc, mimalloc, and jemalloc
+  # allocator (ALLOCATOR=default_malloc). gperftools/tcmalloc, mimalloc, and jemalloc
   # variants remain limited to Linux/musl; gperftools' Windows CRT patching is
   # preliminary and unreliable, and the other allocators are only wired into
   # the Linux/musl build path.
@@ -149,7 +149,7 @@ jobs:
       - name: compile
         env:
           CROSS_HOST: "${{ matrix.cross_host }}"
-          ALLOCATOR: "default"
+          ALLOCATOR: "default_malloc"
         run: |
           if [ "${GITHUB_EVENT_NAME}" = release ]; then
             export ARIA2_VER="${GITHUB_REF#refs/*/}"
