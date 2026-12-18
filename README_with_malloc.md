@@ -10,7 +10,7 @@
 
 5.Add an optional static mimalloc build for Linux (musl) with `ALLOCATOR=mimalloc`.
 
-6. The libressl will lead to lower performance and the 3rd malloc including gperftools and mimalloc will increase memory consumption without freeing memory in time. Subsequently, the default malloc is the best for aria2.
+6. The libressl will lead to lower performance and the 3rd malloc including gperftools and mimalloc will increase memory consumption without freeing memory in time. Subsequently, the default malloc and openssl is the best for aria2.
 
 # aria2-static-build
 
